@@ -1,27 +1,43 @@
 module.exports = app => {
+    require('dotenv').config()
     const express = require('express')
+    const path = require('path')
     //express路由
     const router = express.Router({
         mergeParams: true
     })
 
     //使用指定数据模型需要在此处引入
-    const User = require('../../models/user.js')
-    const Order = require('../../models/order.js')
-    const Setting = require('../../models/setting.js')
-    const DaDaSetting = require('../../models/dada_setting.js')
-    const WxSetting = require('../../models/wx_setting.js')
-    const FeiESetting = require('../../models/feie_setting.js')
+    const User = require('../../models-sequelize/user.js')
+    const Order = require('../../models-sequelize/order.js')
+    const Setting = require('../../models-sequelize/setting.js')
+    const DaDaSetting = require('../../models-sequelize/dada_setting.js')
+    const WxSetting = require('../../models-sequelize/wx_setting.js')
+    const FeiESetting = require('../../models-sequelize/feie_setting.js')
+    const { wrapModel } = require('../../plugins/model-adapter.js')
+    const allModels = require('../../models-sequelize/index.js')
 
     //有父级的数据模型需要在此处引入父级数据模型
-    require('../../models/goods.js')
-    require('../../models/category.js')
+    require('../../models-sequelize/goods.js')
+    require('../../models-sequelize/category.js')
 
     //其它引入
     const jwt = require('jsonwebtoken')
     const fs = require('fs')
     const multer = require('multer')
-    const upload = multer({ dest: __dirname + '/../../uploads' })
+    // 文件上传安全限制：类型和大小
+    const upload = multer({
+        dest: __dirname + '/../../uploads',
+        limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+        fileFilter: (req, file, cb) => {
+            const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+            if (allowedTypes.includes(file.mimetype)) {
+                cb(null, true)
+            } else {
+                cb(new Error('只允许上传图片文件'))
+            }
+        }
+    })
     const request = require('request')
     // const util = require('util');
     const xmlreader = require('xmlreader')
@@ -34,15 +50,45 @@ module.exports = app => {
     //达达相关引入
     const signature = require('../../utils/dada/signature')
 
-    //定义可复用常量
-    const SECRET = 'JKL20200117L00KJJ'//随便写的
-    const myHTTPS = 'https://www123456789.qicp.vip'
+    //定义可复用常量 - 启动时强制检查关键配置
+    const SECRET = process.env.JWT_SECRET
+    if (!SECRET || SECRET === 'your-random-secret-key-here') {
+        console.error('错误: 请在 .env 文件中设置 JWT_SECRET 为随机字符串!')
+        process.exit(1)
+    }
+    const myHTTPS = process.env.API_BASE_URL || 'https://www123456789.qicp.vip'
     const notify_url = `${myHTTPS}/api/miniprogram/order/notifyrefund`
-    const dada_url = 'http://newopen.qa.imdada.cn'//测试
-    // const dada_url = 'http://newopen.imdada.cn'//线上
+    const dada_url = process.env.DADA_API_URL || 'http://newopen.imdada.cn'
     const format = "json";
     const v = "1.0";
-    // const postPromise = util.promisify(request.post);
+
+    // 模型白名单 - 防止路径遍历攻击
+    const ALLOWED_MODELS = ['user', 'order', 'setting', 'dada_setting', 'wx_setting', 'feie_setting', 'goods', 'category', 'banner', 'coupon', 'hot', 'recommend', 'seckilling', 'wx_user']
+
+    // 正则转义函数 - 防止ReDoS攻击
+    function escapeRegex(string) {
+        return string.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')
+    }
+
+    // JWT验证中间件
+    const authMiddleware = async (req, res, next) => {
+        // 登录和注册接口不需要验证token
+        if (req.url === '/login' || req.url === '/reg') {
+            return next()
+        }
+        const authHeader = req.headers.authorization
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return res.status(401).send({ message: '未登录，请先登录' })
+        }
+        const token = authHeader.split(' ')[1]
+        try {
+            const decoded = jwt.verify(token, SECRET)
+            req.userId = decoded.id
+            next()
+        } catch (err) {
+            return res.status(401).send({ message: 'Token无效或已过期，请重新登录' })
+        }
+    }
 
     function nowDateTime() {
         let nowTime = new Date()
@@ -146,7 +192,8 @@ module.exports = app => {
         } else {
             console.log("订单不存在");
         }
-
+        // 返回响应，防止达达服务端超时重试
+        res.send({ status: 'success' })
     })
     //已拣货
     router.get('/ready/:id', async (req, res) => {
@@ -430,19 +477,30 @@ module.exports = app => {
             body: formData
         }
         let rpnbody = await rpn(options);
-        // console.log('返回数据:', rpnbody)    
+        // console.log('返回数据:', rpnbody)
         if (rpnbody) {
+            var refundSuccess = false
             xmlreader.read(rpnbody.toString("utf-8"), function (error, response) {
 
                 if (response.xml.result_code.text() == "SUCCESS") {
                     console.log('微信退款-成功')
+                    refundSuccess = true
                 } else if (response.xml.result_code.text() == 'FAIL') {
-                    console.log('微信退款-异常')
+                    console.log('微信退款-异常:', response.xml.err_code_des ? response.xml.err_code_des.text() : '未知错误')
                     return res.send({
                         type: 'error',//success/warning/info/error
-                        message: `微信退款-异常`
+                        message: `微信退款-异常: ${response.xml.err_code_des ? response.xml.err_code_des.text() : '未知错误'}`
                     })
                 }
+            })
+            // 只有退款成功才关闭订单
+            if (!refundSuccess) {
+                return
+            }
+        } else {
+            return res.send({
+                type: 'error',
+                message: `退款请求失败，无响应`
             })
         }
         console.log('关闭订单')
@@ -539,16 +597,16 @@ module.exports = app => {
         }
         res.send(model)
     })
-    //管理端搜索订单/:品名
+    //管理端搜索商品/:品名
     router.get('/goods_search/:keywords', async (req, res) => {
-        var keyword = String(req.params.keywords)
+        var keyword = escapeRegex(String(req.params.keywords))
         var reg = new RegExp(keyword, 'i') //不区分大小写
         var list = await req.Model.find({ name: { $regex: reg } }).populate('parent')
         res.send(list)
     })
     //管理端搜索订单/:关键词
     router.get('/order_search/:status/:keywords', async (req, res) => {
-        const keyword = String(req.params.keywords)
+        const keyword = escapeRegex(String(req.params.keywords))
         var reg = new RegExp(keyword, 'i') //不区分大小写
         const list = await req.Model.find({
             status: req.params.status,
@@ -581,7 +639,7 @@ module.exports = app => {
     })
     //管理端搜索商品/:品名
     router.get('/search/:keywords', async (req, res) => {
-        const keyword = String(req.params.keywords)
+        const keyword = escapeRegex(String(req.params.keywords))
         var reg = new RegExp(keyword, 'i') //不区分大小写
         const model = await req.Model.find({ name: { $regex: reg } })
         res.send(model)
@@ -589,13 +647,17 @@ module.exports = app => {
     //上传文件并返回文件地址
     app.post('/api/admin/upload', upload.single('file'), async (req, res) => {
         const file = req.file
+        if (!file) {
+            return res.status(400).send({ type: 'error', message: '未上传文件或文件类型不正确' })
+        }
         console.log(`/upload/${file.filename}`)
         file.url = `${myHTTPS}/uploads/${file.filename}`
         res.send(file)
     })
-    //删除商品图片文件
+    //删除商品图片文件 - 修复路径遍历漏洞
     router.delete('/deleteImage/:name/:image_string', async (req, res) => {
-        fs.unlink('./uploads/' + req.params.image_string, (err) => {
+        const filename = path.basename(req.params.image_string) // 只取文件名，防止路径遍历
+        fs.unlink('./uploads/' + filename, (err) => {
             if (err) {
                 return res.send({
                     type: 'error',//success/warning/info/error
@@ -728,8 +790,16 @@ module.exports = app => {
             message: `${api_description}${type == 'success' ? ' 成功' : ' 失败'}`
         })
     })
-    //管理员注册
+    //管理员注册 - 需要邀请码保护
     router.post('/reg', async (req, res) => {
+        // 验证邀请码，防止未授权注册
+        const setupCode = process.env.ADMIN_SETUP_CODE
+        if (!setupCode || setupCode === 'CHANGE_ME') {
+            return res.status(500).send({ message: '服务端未配置邀请码，请联系管理员' })
+        }
+        if (req.body.setupCode !== setupCode) {
+            return res.status(403).send({ message: '邀请码错误，无法注册' })
+        }
         const user = await User.findOne({
             username: req.body.username
         })
@@ -738,9 +808,12 @@ module.exports = app => {
                 message: '用户名已存在'
             })
         }
-        console.log(req.body)
-        const model = await User.create(req.body)
-        res.send(model)
+        console.log(`新管理员注册: ${req.body.username}`)
+        const model = await User.create({
+            username: req.body.username,
+            password: req.body.password
+        })
+        res.send({ message: '注册成功' })
     })
     //管理员登录
     router.post('/login', async (req, res) => {
@@ -761,25 +834,50 @@ module.exports = app => {
                 message: '密码错误'
             })
         }
-        //生成Token
+        //生成Token - 添加过期时间
         const token = jwt.sign({
-            id: String(user._id),
-        }, SECRET)
+            id: String(user.id),
+        }, SECRET, { expiresIn: '24h' })
         res.send({
             user,
             token
         })
         // console.log("/login 请求完成")
     })
-    //动态读取接口
+    //动态读取接口 - 添加JWT验证和模型白名单
     app.use('/api/admin/:model', async (req, res, next) => {
         const modelName = req.params.model
+        // 模型白名单校验 - 防止路径遍历攻击
+        if (!ALLOWED_MODELS.includes(modelName)) {
+            console.warn(`非法模型访问尝试: ${modelName}`)
+            return res.status(400).send({ message: '无效的请求' })
+        }
         if (req.url !== '/list') {
-            //如果不是循环接口则显示接口信息
             console.log(`${nowDateTime()} `, req.method, modelName, req.url)
         }
-        //获取接口中保函的数据模型名称
-        req.Model = require(`../../models/${modelName}`)
-        next()
+        //获取接口中包含的数据模型名称 - 使用适配器包装
+        const sequelizeModel = allModels[modelName]
+        if (!sequelizeModel) {
+            return res.status(400).send({ message: '无效的模型' })
+        }
+        // 为需要 populate 的模型配置关联
+        const associations = []
+        if (modelName === 'goods' || modelName === 'hot' || modelName === 'recommend' || modelName === 'seckilling') {
+            const Category = allModels.category
+            const Goods = allModels.goods
+            if (modelName === 'goods') {
+                associations.push({ model: Category, as: 'parent' })
+            } else {
+                associations.push({ model: Goods, as: 'parent' })
+            }
+        } else if (modelName === 'banner') {
+            const Goods = allModels.goods
+            const Category = allModels.category
+            associations.push({ model: Goods, as: 'parent_goods' })
+            associations.push({ model: Category, as: 'parent_category' })
+        }
+        req.Model = wrapModel(sequelizeModel, associations)
+        // JWT验证
+        authMiddleware(req, res, next)
     }, router)
 }

@@ -101,30 +101,32 @@ router.beforeEach((to, from, next) => {
     next()
   } else {
     window.console.log(`路由${to.path}需要验证token`)
-    if (window.localStorage.getItem('token') != undefined) {
+    const token = window.localStorage.getItem('token')
+    if (token != undefined) {
       window.console.log('token存在')
-      // let tokenTimetoInt = window.localStorage.getItem('tokenExpire')
-      // tokenTimetoInt = +tokenTimetoInt + 1800000//毫秒
-      // // window.console.log('555:'+tokenTimetoInt)
-      // // window.console.log('666:'+new Date().getTime())
-      // if (tokenTimetoInt < new Date().getTime()) {
-      //   window.console.log('token过期时间小于当前时间')
-      //   new Vue().$message.error('登录已过期 请重新登录')
-      //   window.localStorage.clear()
-      //   next({
-      //     path: '/login',
-      //     query: { redirect: to.fullPath }  // 将跳转的路由path作为参数，登录成功后跳转到该路由
-      //   })
-      // }
-      // else {
-      //   window.console.log('token过期时间大于当前时间，刷新token过期时间')
-      //   window.localStorage.setItem("tokenExpire", new Date().getTime());
-      // }
+      // 检查token是否过期（通过解析JWT）
+      try {
+        const payload = JSON.parse(atob(token.split('.')[1]))
+        const exp = payload.exp * 1000 // 转为毫秒
+        if (exp < Date.now()) {
+          window.console.log('token已过期')
+          new Vue().$message.error('登录已过期，请重新登录')
+          window.localStorage.removeItem('token')
+          next({
+            path: '/login',
+            query: { redirect: to.fullPath }
+          })
+          return
+        }
+      } catch (e) {
+        // token格式异常，清除
+        window.console.log('token格式异常')
+      }
       next()
     } else {
       window.console.log('token不存在')
       new Vue().$message.error('无法打开界面 请先登录')
-      window.localStorage.clear()
+      window.localStorage.removeItem('token')
       next({
         path: '/login',
         query: { redirect: to.fullPath }  // 将跳转的路由path作为参数，登录成功后跳转到该路由
@@ -141,9 +143,7 @@ VueRouter.prototype.push = function push(location) {
   return routerPush.call(this, location).catch(error => error)
 }
 
-//界面刷新或界面关闭
-window.onunload = function () {
-  window.localStorage.clear()
-}
+// 移除了 window.onunload 清除 localStorage 的逻辑
+// 之前每次刷新页面都会清除token导致需要重新登录
 
 export default router

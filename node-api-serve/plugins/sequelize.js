@@ -1,0 +1,28 @@
+const { Sequelize } = require('sequelize')
+
+const sequelize = new Sequelize(
+    process.env.MYSQL_DATABASE || 'super_shop',
+    process.env.MYSQL_USER || 'root',
+    process.env.MYSQL_PASSWORD || '',
+    {
+        host: process.env.MYSQL_HOST || 'localhost',
+        port: process.env.MYSQL_PORT || 3306,
+        dialect: 'mysql',
+        logging: false,
+        timezone: '+08:00',
+        define: {
+            timestamps: true,
+            underscored: true,
+            createdAt: 'created_at',
+            updatedAt: 'updated_at'
+        },
+        pool: {
+            max: 10,
+            min: 0,
+            acquire: 30000,
+            idle: 10000
+        }
+    }
+)
+
+module.exports = sequelize

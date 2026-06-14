@@ -13,6 +13,10 @@
         <el-input prefix-icon="el-icon-lock" type="password" maxlength="20" placeholder="请再次输入密码" v-model="inputAgain" clearable></el-input>
     </div>
 
+    <div class="input-box">
+        <el-input prefix-icon="el-icon-key" placeholder="请输入邀请码" v-model="model.setupCode" clearable></el-input>
+    </div>
+
     <div class="main_btn">
       <el-button @click.native="register" type="primary" round :loading="isBtnLoading">注册</el-button>
     </div>
@@ -50,6 +54,10 @@ export default {
       }
       if (this.model.password!=this.inputAgain) {
         this.$message.error('两次输入密码不一样')
+        return
+      }
+      if (!this.model.setupCode) {
+        this.$message.error('请输入邀请码')
         return
       }
       this.isBtnLoading=true

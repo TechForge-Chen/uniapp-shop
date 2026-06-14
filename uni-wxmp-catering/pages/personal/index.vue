@@ -75,7 +75,7 @@
       <view class="page-foot">
         <view class="foot" @tap="logoClick">
           <image src="/static/personal/empty_goods.png"></image>
-          <text>乐佳超市</text>
+          <text>悄悄特色面馆</text>
         </view>
       </view>
     </view>
