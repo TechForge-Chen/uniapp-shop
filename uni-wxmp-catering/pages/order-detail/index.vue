@@ -54,8 +54,8 @@
         >
         <view
           class="description"
-          v-else-if="order.status == '已付款' && order.delivery_method == '自取'"
-          >当天自取号:{{ order.today_no }}号</view
+          v-else-if="order.status == '已付款' && (order.delivery_method == '自取' || order.delivery_method == '堂食')"
+          >当天取餐号:{{ order.today_no }}号</view
         >
         <view
           class="description"
@@ -117,11 +117,11 @@
             <view class="row-label">送货日期</view>
             <view class="right-text">{{ order.pickup_date }}</view>
           </view>
-          <view class="row-box" v-else-if="order.delivery_method == '自取'">
+          <view class="row-box" v-else-if="order.delivery_method == '自取' || order.delivery_method == '堂食'">
             <view class="row-label">配送方式</view>
             <view class="right-text">
               <view class="location-text"
-                >自取
+                >{{ order.delivery_method }}
                 <text style="padding-left: 10px; color: #0080ff" @tap="openMap"
                   >查看自取点位置</text
                 ></view
@@ -211,6 +211,7 @@
 const app = getApp();
 import api from "../../api/api";
 import Navigation from "../../components/navigation/navigation";
+import spyun from "../../utils/spyun";
 const timer = app.globalData.timer;
 export default {
   data() {
@@ -436,6 +437,8 @@ export default {
                 console.log("success:", res);
                 _this.getOrderDetail();
                 _this.wxTimer2.stop();
+                // 支付成功后自动打印小票
+                _this.printOrder();
               },
               fail: function (res) {
                 console.log("fail:", res);
@@ -455,6 +458,22 @@ export default {
             icon: "none",
           });
         });
+    },
+    // 打印订单小票
+    printOrder: function () {
+      var _this = this;
+      var storeName = app.globalData.store_settings.store_name || '悄悄特色面馆';
+      // 延迟获取订单详情后再打印
+      setTimeout(function () {
+        if (_this.order && _this.order.goods_list) {
+          var content = spyun.formatOrder(_this.order, storeName);
+          spyun.print(content).then(function () {
+            console.log('打印成功');
+          }).catch(function (err) {
+            console.log('打印失败:', err);
+          });
+        }
+      }, 1000);
     },
     // 分秒位数补0
     fill_zero_prefix: function (num) {

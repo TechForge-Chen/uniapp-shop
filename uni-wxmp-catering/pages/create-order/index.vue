@@ -18,80 +18,20 @@
     >
       <view
         class="top-float-box"
-        :style="delivery_type == 1 ? 'height: 50px;' : 'height: 100px;'"
+        style="height: 50px;"
       >
         <view class="type">
-          <view
-            v-if="settings.self_pickup_method"
-            @click="selectTypeTap(1)"
-            :class="delivery_type === 1 ? 'name' : 'text'"
-            :style="
-              'width:' +
-              type_width +
-              '%;' +
-              (delivery_type === 1
-                ? 'color:#000;background-color:' + button_color
-                : '')
-            "
-            >自取</view
+          <view class="name"
+            :style="'width: 100%;color:#000;background-color:' + button_color"
+            >堂食</view
           >
-          <view
-            v-if="settings.takeout_method"
-            @click="selectTypeTap(2)"
-            :class="delivery_type === 2 ? 'name' : 'text'"
-            :style="
-              'width:' +
-              type_width +
-              '%;' +
-              (delivery_type === 2
-                ? 'color:#000;background-color:' + button_color
-                : '')
-            "
-            >外卖</view
-          >
-          <view
-            v-if="settings.groupon_method"
-            @click="selectTypeTap(3)"
-            :class="delivery_type === 3 ? 'name' : 'text'"
-            :style="
-              'width:' +
-              type_width +
-              '%;' +
-              (delivery_type === 3
-                ? 'color:#000;background-color:' + button_color
-                : '')
-            "
-            >团购</view
-          >
-        </view>
-        <view
-          v-if="delivery_type == 2 || delivery_type == 3"
-          class="address-box"
-        >
-          <view
-            v-if="!userDetails.telNumber"
-            class="add-address"
-            @tap="SelectAddress"
-          >
-            <view class="title">新增收货地址</view>
-          </view>
-          <view v-else class="show-address" @tap="SelectAddress">
-            <view class="name-tel"
-              >收货人:{{ userDetails.userName
-              }}{{ userDetails.telNumber }}</view
-            >
-            <view class="addr-text"
-              >地址:{{ userDetails.cityName }}{{ userDetails.countyName
-              }}{{ userDetails.detailInfo }}</view
-            >
-          </view>
         </view>
       </view>
 
       <view
         class="content-box"
         :style="
-          delivery_type == 1 ? 'padding-top: 50px;' : 'padding-top: 100px;'
+          delivery_type == 1 ? 'padding-top: 50px;' : 'padding-top: 50px;'
         "
       >
         <view class="goods-list">
@@ -127,10 +67,10 @@
         <view class="order-info">
           <view class="row-box">
             <view class="row-label">配送方式</view>
-            <view v-if="delivery_type == 1">
+            <view>
               <view class="right-text">
                 <view class="location-text"
-                  >自取
+                  >堂食
                   <text
                     style="padding-left: 10px; color: #0080ff"
                     @tap="openMap"
@@ -138,16 +78,6 @@
                   ></view
                 >
               </view>
-            </view>
-            <view v-else-if="delivery_type == 2">
-              <view class="right-text"
-                >外卖 配送费: ￥{{ settings.freight }}</view
-              >
-            </view>
-            <view v-else-if="delivery_type == 3">
-              <view class="right-text"
-                >团购 提货日期{{ settings.pickup_date }}</view
-              >
             </view>
           </view>
         </view>
@@ -201,7 +131,7 @@
           <view class="row-box">
             <view class="row-label">配送费</view>
             <view class="right-text"
-              >+ ¥ {{ delivery_type == 1 ? 0 : settings.freight }}</view
+              >+ ¥ 0</view
             >
           </view>
         </view>
@@ -244,17 +174,16 @@ export default {
       cart_total: 0, //商品总价
       userDetails: {}, //用户详情
       remark: "", //备注
-      delivery_method: "", //交货方式
+      delivery_method: "堂食", //交货方式 - 固定为堂食
       no_use: { name: "不使用优惠券", reduce: 0, satisfy: 0, _id: 0 },
       coupon_list: [],
       picker_value: [], //picker-view默认值
       reduce: 0, //优惠金额
-      delivery_type: 0, //交货方式
+      delivery_type: 1, //交货方式 - 固定为堂食(1)
       settings: {},
       //样式控制
       container_top: 0,
       windowHeight: 0,
-      type_width: 0,
       button_color: "SpringGreen",
     };
   },
@@ -270,28 +199,8 @@ export default {
     console.log("onLoad");
     var _this = this;
     _this.settings = app.globalData.store_settings;
-    //控制取餐类型样式
-    let width = 0;
-    if (_this.settings.groupon_method) {
-      width += 1;
-    }
-    if (_this.settings.takeout_method) {
-      width += 1;
-    }
-    if (_this.settings.self_pickup_method) {
-      width += 1;
-    }
-    if (width == 1) {
-      _this.type_width = 100;
-    }
-    if (width == 2) {
-      _this.type_width = 50;
-    }
-    if (width == 3) {
-      _this.type_width = 33;
-    }
-    //导入送货方式配置
-    _this.delivery_type = app.globalData.delivery_type;
+    // 固定为堂食模式
+    _this.delivery_type = 1;
   },
   /**
    * 生命周期函数--监听页面初次渲染完成
@@ -379,13 +288,8 @@ export default {
       console.log("createOrder");
       uni.showLoading();
       console.log("提交给服务器并返回订单号");
-      if (this.delivery_type == 1) {
-        this.delivery_method = "自取";
-      } else if (this.delivery_type == 2) {
-        this.delivery_method = "外卖";
-      } else if (this.delivery_type == 3) {
-        this.delivery_method = "团购";
-      }
+      // 固定为堂食
+      this.delivery_method = "堂食";
       api
         .post(`order/create_order`, {
           openid: app.globalData.userInfo.openid,

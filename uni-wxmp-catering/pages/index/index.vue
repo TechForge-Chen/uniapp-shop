@@ -32,39 +32,10 @@
         </view>
         <view class="right">
           <view class="type-box">
-            <view class="type" :style="'width:' + type_width + 'rpx;'">
-              <view
-                v-if="settings.self_pickup_method"
-                @click="selectTypeTap(1)"
-                :class="delivery_type === 1 ? 'name' : 'text'"
-                :style="
-                  delivery_type === 1
-                    ? 'color:#000;background-color:' + button_color
-                    : ''
-                "
-                >自取</view
-              >
-              <view
-                v-if="settings.takeout_method"
-                @click="selectTypeTap(2)"
-                :class="delivery_type === 2 ? 'name' : 'text'"
-                :style="
-                  delivery_type === 2
-                    ? 'color:#000;background-color:' + button_color
-                    : ''
-                "
-                >外卖</view
-              >
-              <view
-                v-if="settings.groupon_method"
-                @click="selectTypeTap(3)"
-                :class="delivery_type === 3 ? 'name' : 'text'"
-                :style="
-                  delivery_type === 3
-                    ? 'color:#000;background-color:' + button_color
-                    : ''
-                "
-                >团购</view
+            <view class="type" :style="'width: 90rpx;'">
+              <view class="name"
+                :style="'color:#000;background-color:' + button_color"
+                >堂食</view
               >
             </view>
           </view>
@@ -257,45 +228,17 @@
               <view class="price">¥{{ cartTotal }}</view>
               <view class="line-price">¥{{ cartLineTotal }}</view>
             </view>
-            <view v-if="delivery_type == 1" class="more"
+            <view class="more"
               >下单后请按取餐号取餐</view
-            >
-            <view v-else-if="delivery_type == 2" class="more"
-              >预计需要支付配送费 {{ settings.freight }}元</view
-            >
-            <view v-else-if="delivery_type == 3" class="more"
-              >配送日期 {{ settings.pickup_date }}</view
             >
           </view>
         </view>
         <view class="right">
-          <block v-if="delivery_type === 1">
+          <block>
             <view v-if="cartNumber > 0" class="button" @click="clickToPay()"
               >去结算</view
             >
             <view v-else class="button none">去结算</view>
-          </block>
-          <block v-if="delivery_type === 2">
-            <view
-              v-if="cartTotal >= settings.minimum_fee"
-              class="button"
-              @click="clickToPay()"
-              >去结算</view
-            >
-            <view v-else class="button none"
-              >{{ settings.minimum_fee }}元起送</view
-            >
-          </block>
-          <block v-if="delivery_type === 3">
-            <view
-              v-if="cartTotal >= settings.minimum_fee"
-              class="button"
-              @click="clickToPay()"
-              >去结算</view
-            >
-            <view v-else class="button none">
-              {{ settings.minimum_fee }}元起送</view
-            >
           </block>
         </view>
       </view>
@@ -411,15 +354,11 @@ export default {
       cartNumber: 0,
       cartTotal: 0,
       cartLineTotal: 0,
-      //取货方式
-      self_pickup_method: false,
-      takeout_method: false,
-      groupon_method: false,
+      //取货方式 - 固定为堂食
       delivery_type: 1,
       //样式控制
       container_top: 0,
       windowHeight: 0,
-      type_width: 0,
       button_color: "SpringGreen",
     };
   },
@@ -452,21 +391,9 @@ export default {
           store_name: res.settings.store_name,
           opening: res.settings.opening,
           opening_times: res.settings.opening_times,
-          groupon_method: res.settings.groupon_method,
         });
-        //控制取餐类型样式
-        if (res.settings.groupon_method) {
-          this.type_width += 90;
-          this.delivery_type = 3;
-        }
-        if (res.settings.takeout_method) {
-          this.type_width += 90;
-          this.delivery_type = 2;
-        }
-        if (res.settings.self_pickup_method) {
-          this.type_width += 90;
-          this.delivery_type = 1;
-        }
+        // 固定为堂食模式
+        _this.delivery_type = 1;
         app.globalData.store_settings = res.settings;
         app.globalData.store_location = {
           latitude: res.settings.latitude,

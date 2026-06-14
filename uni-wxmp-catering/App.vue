@@ -42,7 +42,7 @@ export default {
     orderFinished:false,
     store_settings: {},
     hasLogin: false,
-    host: "https://www123456789.qicp.vip/api/miniprogram/",
+    host: "https://www123456789.qicp.vip/api/miniprogram/", // 部署时请修改为真实域名
     userInfo: {},
     store_location: {},
     cartList: [],

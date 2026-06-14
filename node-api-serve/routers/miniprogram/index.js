@@ -6,17 +6,19 @@ module.exports = app => {
     })
 
     //使用指定数据模型需要在此处引入
-    const Setting = require('../../models/setting.js')
-    const Categories = require('../../models/category.js')
-    const Banner = require('../../models/banner.js')
-    const Seckilling = require('../../models/seckilling.js')
-    const Recommend = require('../../models/recommend.js')
-    const Hot = require('../../models/hot.js')
-    const Goods = require('../../models/goods.js')
-    const WxUser = require('../../models/wx_user.js')
-    const Coupon = require('../../models/coupon.js')
-    const Order = require('../../models/order.js')
-    const WxSetting = require('../../models/wx_setting.js')
+    const Setting = require('../../models-sequelize/setting.js')
+    const Categories = require('../../models-sequelize/category.js')
+    const Banner = require('../../models-sequelize/banner.js')
+    const Seckilling = require('../../models-sequelize/seckilling.js')
+    const Recommend = require('../../models-sequelize/recommend.js')
+    const Hot = require('../../models-sequelize/hot.js')
+    const Goods = require('../../models-sequelize/goods.js')
+    const WxUser = require('../../models-sequelize/wx_user.js')
+    const Coupon = require('../../models-sequelize/coupon.js')
+    const Order = require('../../models-sequelize/order.js')
+    const WxSetting = require('../../models-sequelize/wx_setting.js')
+    const { wrapModel } = require('../../plugins/model-adapter.js')
+    const allModels = require('../../models-sequelize/index.js')
 
     //微信相关引入
     const WXBizDataCrypt = require('../../utils/WXBizDataCrypt')
@@ -30,8 +32,16 @@ module.exports = app => {
     var xmlreader = require('xmlreader')
     var utils = require('../../utils/utils')
 
+    // 模型白名单 - 防止路径遍历攻击
+    const ALLOWED_MODELS = ['order', 'setting', 'goods', 'category', 'banner', 'coupon', 'hot', 'recommend', 'seckilling', 'wx_user', 'wx_setting']
+
+    // 正则转义函数 - 防止ReDoS攻击
+    function escapeRegex(string) {
+        return string.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')
+    }
+
     //定义可复用常量
-    const myHTTPS = 'https://www123456789.qicp.vip'
+    const myHTTPS = process.env.API_BASE_URL || 'https://www123456789.qicp.vip'
     const notify_url = `${myHTTPS}/api/miniprogram/order/notifypay`
     const trade_type = 'JSAPI'
 
@@ -72,10 +82,43 @@ module.exports = app => {
         xmlreader.read(xmlPost, async (errors, response) => {
             if (null !== errors) {
                 console.log(errors)
-                return
+                return res.writeHead(400)
             }
             if (response.xml.return_code.text() == "SUCCESS") {
-                console.log('支付成功')
+                // 获取微信设置用于验签
+                const wxsetting_verify = await WxSetting.findOne()
+                // 校验商户号是否匹配
+                if (response.xml.mch_id && response.xml.mch_id.text() !== wxsetting_verify.mchid) {
+                    console.warn('支付回调商户号不匹配!')
+                    return res.writeHead(403)
+                }
+                // 验证微信支付回调签名
+                var callbackSign = response.xml.sign ? response.xml.sign.text() : ''
+                var callbackParams = {}
+                response.xml.each((key, val) => {
+                    if (key !== 'sign' && val.text) {
+                        callbackParams[key] = val.text()
+                    }
+                })
+                // 用回调参数重新计算签名并对比
+                var expectedSign = wxpay.paysignjsapi(
+                    wxsetting_verify.appid,
+                    callbackParams.body || '',
+                    wxsetting_verify.mchid,
+                    callbackParams.nonce_str || '',
+                    callbackParams.notify_url || '',
+                    callbackParams.openid || '',
+                    callbackParams.out_trade_no || '',
+                    callbackParams.spbill_create_ip || '',
+                    callbackParams.total_fee || '',
+                    callbackParams.trade_type || '',
+                    wxsetting_verify.mchkey
+                )
+                if (callbackSign && callbackSign !== expectedSign) {
+                    console.warn('支付回调签名校验失败!')
+                    return res.writeHead(403)
+                }
+                console.log('支付成功-签名验证通过')
                 var order = await Order.findOne({ order_id: response.xml.out_trade_no.text() })
                 if (order) {
                     console.log('修改订单')
@@ -168,7 +211,7 @@ module.exports = app => {
                             let str = substr(order.goods_list[i].name,14)
                             // console.log(str)
                             //获取字节数长度
-                            let byteLength = str.byteLength()
+                            let byteLength = getByteLength(str)
                             // console.log(byteLength)
                             let space = "                "
                             //设置空白长度
@@ -231,17 +274,17 @@ module.exports = app => {
         // 如果全部是单字节字符，就直接返回源字符串
         return str;
     }
-    String.prototype.byteLength = function() {
-        var length = 0;
-        Array.from(this).map(function(char){
-            if(char.charCodeAt(0)>255) {//字符编码大于255，说明是双字节字符
-                length += 2;
-            }else {
-                length++;
+    // 获取字符串字节长度（替代 String.prototype.byteLength）
+    function getByteLength(str) {
+        var length = 0
+        Array.from(str).map(function(char) {
+            if (char.charCodeAt(0) > 255) {
+                length += 2
+            } else {
+                length++
             }
-        });
-        
-        return length;
+        })
+        return length
     }
     /**
      * 获取access_token
@@ -296,7 +339,6 @@ module.exports = app => {
     function sendTemplateMsg(openid, access_token, order) {
         console.log('sendTemplateMsg')
         console.log('openid:' + openid)
-        console.log('access_token:' + access_token)
         console.log('order_id:' + order.order_id)
         console.log('pay_time:' + order.pay_time)
         //let t = new Date();
@@ -315,7 +357,7 @@ module.exports = app => {
         const url = `https://api.weixin.qq.com/cgi-bin/message/subscribe/send?access_token=${access_token}`; //发送模板消息的接口
         const requestData = {
             touser: openid,
-            template_id: "bawImZQ7WHnK50MO-xBcLYpB9Y99xdng7fpYcqzgi6U",
+            template_id: process.env.WX_TEMPLATE_ID || "bawImZQ7WHnK50MO-xBcLYpB9Y99xdng7fpYcqzgi6U",
             page: `/pages/order-detail/index?id=${order.order_id}&accept_enable=true`,
             miniprogram_state: "trial",//跳转小程序类型:developer为开发版；trial为体验版；formal为正式版；默认为正式版
             data: {
@@ -935,7 +977,7 @@ module.exports = app => {
     })
     //小程序搜索商品/:商品名
     router.get('/goods_search/:keywords', async (req, res) => {
-        var keyword = String(req.params.keywords)
+        var keyword = escapeRegex(String(req.params.keywords))
         var reg = new RegExp(keyword, 'i') //不区分大小写
         var model = await req.Model.find({ name: { $regex: reg }, enable_sale: true }).populate('parent')
         res.send(model)
@@ -986,7 +1028,8 @@ module.exports = app => {
                     res.send({ message: `没有${req.body.status}的订单!` })
                 }
             } else {
-                var reg = new RegExp(req.body.status, 'i')
+                var status = escapeRegex(req.body.status)
+                var reg = new RegExp(status, 'i')
                 var orderList = await req.Model.find({ status: { $regex: reg }, openid: userInfo.openid })
                 if (orderList.length > 0 && req.body.status == "待付款") {
                     for (var i = 0; i < orderList.length; i++) {
@@ -1016,15 +1059,84 @@ module.exports = app => {
         res.send('您的微信版本太旧,无法正常访问小程序!')
     })
 
-    //动态读取接口
+    // 退款回调端点
+    router.post('/notifyrefund', async (req, res) => {
+        console.log('退款回调')
+        let xmlPost = await wxpay.parseReqXmlData(req)
+        xmlreader.read(xmlPost, async (errors, response) => {
+            if (null !== errors) {
+                console.log('退款回调解析错误:', errors)
+                return res.writeHead(400)
+            }
+            if (response.xml.return_code.text() == "SUCCESS") {
+                // 获取微信设置用于验签
+                const wxsetting_verify = await WxSetting.findOne()
+                // 校验商户号是否匹配
+                if (response.xml.mch_id && response.xml.mch_id.text() !== wxsetting_verify.mchid) {
+                    console.warn('退款回调商户号不匹配!')
+                    return res.writeHead(403)
+                }
+                var refundStatus = response.xml.refund_status ? response.xml.refund_status.text() : ''
+                var orderId = response.xml.out_trade_no ? response.xml.out_trade_no.text() : ''
+                console.log(`退款回调: 订单=${orderId}, 状态=${refundStatus}`)
+                if (refundStatus === 'SUCCESS') {
+                    var order = await Order.findOne({ order_id: orderId })
+                    if (order) {
+                        await Order.findOneAndUpdate({ order_id: orderId }, {
+                            status: '已关闭',
+                            $push: { log: `${nowDateTime()}退款成功` },
+                            refund_time: new Date().toLocaleString('chinese', { hour12: false })
+                        })
+                        console.log(`退款回调: 订单${orderId}已关闭`)
+                    }
+                }
+                res.writeHead(200, { 'Content-Type': 'text/xml' })
+                res.end(`<xml><return_code><![CDATA[SUCCESS]]></return_code><return_msg><![CDATA[OK]]></return_msg></xml>`)
+            }
+        })
+    })
+
+    // 不需要模型的路由列表
+    const NO_MODEL_ROUTES = ['index', 'openid', 'notifypay', 'notifyrefund', 'wxpay', 'cart_check', 'create_order', 'accept', 'finish', 'old_client', 'update', 'encryptedData']
+
+    //动态读取接口 - 添加模型白名单
     app.use('/api/miniprogram/:model', async (req, res, next) => {
         var modelName = req.params.model
+        // 不需要模型的路由直接放行
+        if (NO_MODEL_ROUTES.includes(modelName)) {
+            console.log(`${nowDateTime()} `, req.method, modelName, req.url)
+            return next()
+        }
+        // 模型白名单校验 - 防止路径遍历攻击
+        if (!ALLOWED_MODELS.includes(modelName)) {
+            console.warn(`非法模型访问尝试: ${modelName}`)
+            return res.status(400).send({ message: '无效的请求' })
+        }
         if (!req.url.includes('/order_detail')) {
-            //如果不是循环接口则显示接口信息
             console.log(`${nowDateTime()} `, req.method, modelName, req.url)
         }
-        //获取接口中保函的数据模型名称
-        req.Model = require(`../../models/${modelName}`)
+        //获取接口中包含的数据模型名称 - 使用适配器包装
+        const sequelizeModel = allModels[modelName]
+        if (!sequelizeModel) {
+            return res.status(400).send({ message: '无效的模型' })
+        }
+        // 为需要 populate 的模型配置关联
+        const associations = []
+        if (modelName === 'goods' || modelName === 'hot' || modelName === 'recommend' || modelName === 'seckilling') {
+            const Category = allModels.category
+            const Goods = allModels.goods
+            if (modelName === 'goods') {
+                associations.push({ model: Category, as: 'parent' })
+            } else {
+                associations.push({ model: Goods, as: 'parent' })
+            }
+        } else if (modelName === 'banner') {
+            const Goods = allModels.goods
+            const Category = allModels.category
+            associations.push({ model: Goods, as: 'parent_goods' })
+            associations.push({ model: Category, as: 'parent_category' })
+        }
+        req.Model = wrapModel(sequelizeModel, associations)
         next()
     }, router)
 }

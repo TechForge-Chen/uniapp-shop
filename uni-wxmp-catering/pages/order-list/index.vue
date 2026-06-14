@@ -82,8 +82,8 @@
               "
             >
               <view class="goods-des">下单时间: {{ item.pay_time }} </view>
-              <view v-if="item.delivery_method == '自取'" class="goods-des"
-                >当天自取号:{{ item.today_no }}号
+              <view v-if="item.delivery_method == '自取' || item.delivery_method == '堂食'" class="goods-des"
+                >当天取餐号:{{ item.today_no }}号
               </view>
               <view v-if="item.delivery_method == '外卖'" class="goods-des"
                 >送货时间:一小时左右

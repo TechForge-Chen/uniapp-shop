@@ -1,9 +1,14 @@
-module.exports = app=>{
-    const mongoose=require('mongoose')
-    mongoose.connect('mongodb://127.0.0.1:27017/myshop-db',{
-        useNewUrlParser:true,
-        useUnifiedTopology:true,
-        useCreateIndex:true,
-        useFindAndModify:false
-    })
+const sequelize = require('./sequelize')
+
+module.exports = async (app) => {
+    try {
+        await sequelize.authenticate()
+        console.log('MySQL 连接成功')
+        // 同步数据库结构（开发环境使用，生产环境建议用迁移）
+        await sequelize.sync({ alter: false })
+        console.log('数据库表同步完成')
+    } catch (err) {
+        console.error('MySQL 连接失败:', err.message)
+        process.exit(1)
+    }
 }
